@@ -1,115 +1,268 @@
-import React, { useEffect, useState } from 'react';
-import api from '../api/currency';
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import {
+  convertCurrencyAmount,
+  DEFAULT_AMOUNT,
+  DEFAULT_FROM,
+  DEFAULT_TO,
+  normalizeCurrencyCode,
+} from "../api/currency";
 
-const Content = () => {
-  const [currencies, setCurrencies] = useState([]);
-  const [from, setFrom] = useState("inr");
-  const [to, setTo] = useState("usd");
-  const [amount, setAmount] = useState(1);
-  const [result, setResult] = useState(null);
+const FALLBACK_CURRENCIES = [
+  { code: "usd", name: "US Dollar" },
+  { code: "inr", name: "Indian Rupee" },
+  { code: "eur", name: "Euro" },
+  { code: "gbp", name: "British Pound" },
+  { code: "aed", name: "UAE Dirham" },
+];
+
+const QUICK_PAIR_LINKS = [
+  { from: "usd", to: "inr", label: "USD → INR (Default)" },
+  { from: "eur", to: "inr", label: "EUR → INR" },
+  { from: "gbp", to: "inr", label: "GBP → INR" },
+  { from: "aed", to: "inr", label: "AED → INR" },
+  { from: "inr", to: "usd", label: "INR → USD" },
+];
+
+const Content = ({ currencies = [], currenciesError = "" }) => {
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const initialFrom = normalizeCurrencyCode(
+    searchParams.get("from"),
+    DEFAULT_FROM
+  );
+  const initialTo = normalizeCurrencyCode(searchParams.get("to"), DEFAULT_TO);
+  const initialAmount = searchParams.get("amount") || String(DEFAULT_AMOUNT);
+
+  const [from, setFrom] = useState(initialFrom);
+  const [to, setTo] = useState(initialTo);
+  const [amount, setAmount] = useState(initialAmount);
+  const [conversion, setConversion] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
-  // Fetch currencies
+  // Sync state when navigating via links (Home, Logo, Quick Links, Search)
   useEffect(() => {
-    api.get("/currencies")
-      .then(res => setCurrencies(res.data))
-      .catch(err => console.error(err));
+    const paramFrom = searchParams.get("from");
+    const paramTo = searchParams.get("to");
+    const paramAmount = searchParams.get("amount");
+
+    const nextFrom = normalizeCurrencyCode(paramFrom, DEFAULT_FROM);
+    const nextTo = normalizeCurrencyCode(paramTo, DEFAULT_TO);
+    const nextAmount =
+      paramAmount !== null && paramAmount !== ""
+        ? paramAmount
+        : String(DEFAULT_AMOUNT);
+
+    setFrom(nextFrom);
+    setTo(nextTo);
+    setAmount(nextAmount);
+  }, [searchParams]);
+
+  const availableCurrencies = useMemo(() => {
+    const baseList = currencies.length > 0 ? currencies : FALLBACK_CURRENCIES;
+    const codes = new Set(baseList.map((c) => c.code));
+    const extras = [];
+    if (!codes.has(from)) {
+      extras.push({ code: from, name: from.toUpperCase() });
+    }
+    if (!codes.has(to) && to !== from) {
+      extras.push({ code: to, name: to.toUpperCase() });
+    }
+    return extras.length > 0 ? [...extras, ...baseList] : baseList;
+  }, [currencies, from, to]);
+
+  const runConversion = useCallback(async (fromCode, toCode, rawAmount) => {
+    if (rawAmount === "" || rawAmount === null || rawAmount === undefined) {
+      setConversion(null);
+      setError("");
+      return;
+    }
+
+    const parsed = Number(rawAmount);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      setConversion(null);
+      setError("Please enter a valid non-negative amount.");
+      return;
+    }
+
+    setLoading(true);
+    setError("");
+    try {
+      const data = await convertCurrencyAmount({
+        from: fromCode,
+        to: toCode,
+        amount: parsed,
+      });
+      setConversion(data);
+    } catch (err) {
+      setConversion(null);
+      setError(
+        err?.response?.data?.error ||
+          err?.message ||
+          "Conversion failed. Please try again."
+      );
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  const convertCurrency = async () => {
-    setLoading(true);
-    try {
-      const res = await api.post("/convert", {
-        from,
-        to,
-        amount
-      });
-      setResult(res.data.result);
-    } catch (error) {
-      alert("Conversion failed");
-    }
-    setLoading(false);
+  // Auto-convert whenever from, to, or amount changes (debounced for typing)
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      runConversion(from, to, amount);
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [from, to, amount, runConversion]);
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    runConversion(from, to, amount);
   };
 
-  // Swap currencies
   const swapCurrencies = () => {
-    setFrom(to);
-    setTo(from);
-    setResult(null);
+    const nextFrom = to;
+    const nextTo = from;
+    setFrom(nextFrom);
+    setTo(nextTo);
+    setSearchParams({ from: nextFrom, to: nextTo, amount: String(amount || DEFAULT_AMOUNT) });
+  };
+
+  const handleFromChange = (e) => {
+    const nextFrom = e.target.value;
+    setFrom(nextFrom);
+    setSearchParams({ from: nextFrom, to, amount: String(amount || DEFAULT_AMOUNT) });
+  };
+
+  const handleToChange = (e) => {
+    const nextTo = e.target.value;
+    setTo(nextTo);
+    setSearchParams({ from, to: nextTo, amount: String(amount || DEFAULT_AMOUNT) });
   };
 
   return (
-    <section className="border-4 border-white rounded-lg p-4 mx-auto min-w-[350px] max-w-[450px] mt-10 bg-white shadow-[0_4px_12px_rgba(0,0,200,0.3)]">
-      <h2 className="text-2xl font-bold mb-4 text-center">
+    <section className="border-4 border-white rounded-xl p-5 mx-auto w-[92%] max-w-[460px] mt-10 bg-white shadow-[0_4px_12px_rgba(0,0,200,0.25)]">
+      <h1 className="text-2xl font-bold mb-4 text-center text-gray-800">
         Currency Converter
-      </h2>
+      </h1>
 
-      <div className="flex flex-col items-center gap-3">
+      <form onSubmit={handleSubmit} className="flex flex-col items-center gap-3">
+        <div className="w-[90%]">
+          <label htmlFor="amount-input" className="block text-xs font-semibold text-gray-600 mb-1">
+            Amount
+          </label>
+          <input
+            id="amount-input"
+            type="number"
+            min="0"
+            step="any"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            placeholder="Enter amount"
+            className="border border-gray-400 p-2 rounded-lg w-full focus:outline-none focus:ring-2 focus:ring-blue-400"
+          />
+        </div>
 
-        {/* Amount */}
-        <input
-          type="number"
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-          placeholder="Enter amount"
-          className="border border-gray-500 p-2 rounded-lg w-[90%]"
-        />
+        <div className="w-[90%]">
+          <label htmlFor="from-select" className="block text-xs font-semibold text-gray-600 mb-1">
+            From
+          </label>
+          <select
+            id="from-select"
+            value={from}
+            onChange={handleFromChange}
+            className="border border-gray-400 p-2 rounded-lg w-full bg-white focus:outline-none focus:ring-2 focus:ring-blue-400"
+          >
+            {availableCurrencies.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.code.toUpperCase()} - {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
 
-        {/* From Currency */}
-        <select
-          value={from}
-          onChange={(e) => setFrom(e.target.value)}
-          className="border border-gray-500 p-2 rounded-lg w-[90%]"
-        >
-          {currencies.map(c => (
-            <option key={c.code} value={c.code}>
-              {c.code.toUpperCase()} - {c.name}
-            </option>
-          ))}
-        </select>
-
-        {/* Swap */}
         <button
+          type="button"
           onClick={swapCurrencies}
-          className="hexagon text-sm w-[70px] h-[35px] bg-blue-500 text-white font-semibold shadow-lg hover:bg-blue-600 transition"
+          aria-label="Swap currencies"
+          className="hexagon text-sm w-[84px] h-[38px] bg-blue-500 text-white font-semibold shadow-lg hover:bg-blue-600 transition my-1"
         >
           Swap
         </button>
 
-        {/* To Currency */}
-        <select
-          value={to}
-          onChange={(e) => setTo(e.target.value)}
-          className="border border-gray-500 p-2 rounded-lg w-[90%]"
-        >
-          {currencies.map(c => (
-            <option key={c.code} value={c.code}>
-              {c.code.toUpperCase()} - {c.name}
-            </option>
-          ))}
-        </select>
-      </div>
+        <div className="w-[90%]">
+          <label htmlFor="to-select" className="block text-xs font-semibold text-gray-600 mb-1">
+            To
+          </label>
+          <select
+            id="to-select"
+            value={to}
+            onChange={handleToChange}
+            className="border border-gray-400 p-2 rounded-lg w-full bg-white focus:outline-none focus:ring-2 focus:ring-blue-400"
+          >
+            {availableCurrencies.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.code.toUpperCase()} - {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
 
-      {/* Convert Button */}
-      <div className="flex justify-center mt-4">
-        <button
-          onClick={convertCurrency}
-          disabled={loading}
-          className="font-bold bg-blue-500 text-white px-6 py-2 rounded-lg hover:bg-blue-600"
-        >
-          {loading ? "Converting..." : "Convert"}
-        </button>
-      </div>
+        <div className="flex justify-center mt-2">
+          <button
+            type="submit"
+            disabled={loading}
+            className="font-bold bg-blue-500 text-white px-6 py-2 rounded-lg hover:bg-blue-600 disabled:opacity-60 transition"
+          >
+            {loading ? "Converting..." : "Convert"}
+          </button>
+        </div>
+      </form>
 
-      {/* Result */}
-      {result && (
-        <p className="text-center font-semibold mt-4">
-          Result: {amount} {from.toUpperCase()} ={" "}
-          <span className="text-blue-600">
-            {result.toFixed(2)} {to.toUpperCase()}
-          </span>
+      {(error || currenciesError) && (
+        <p className="text-center text-sm text-red-600 font-medium mt-4">
+          {error || currenciesError}
         </p>
       )}
+
+      {conversion !== null && !error && (
+        <div className="text-center mt-4 p-3 rounded-lg bg-blue-50 border border-blue-100">
+          <p className="font-semibold text-gray-800">
+            Result: {conversion.amount} {conversion.from.toUpperCase()} ={" "}
+            <span className="text-blue-600 font-bold">
+              {conversion.result.toFixed(2)} {conversion.to.toUpperCase()}
+            </span>
+          </p>
+          <p className="text-xs text-gray-500 mt-1">
+            1 {conversion.from.toUpperCase()} = {conversion.rate.toFixed(4)}{" "}
+            {conversion.to.toUpperCase()}
+          </p>
+        </div>
+      )}
+
+      <div className="mt-5 pt-4 border-t border-gray-200">
+        <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide text-center mb-2">
+          Quick Links
+        </p>
+        <div className="flex flex-wrap justify-center gap-2">
+          {QUICK_PAIR_LINKS.map((pair) => {
+            const active = from === pair.from && to === pair.to;
+            return (
+              <Link
+                key={`${pair.from}-${pair.to}`}
+                to={`/?from=${pair.from}&to=${pair.to}`}
+                className={`text-xs px-2.5 py-1 rounded-full border transition ${
+                  active
+                    ? "bg-blue-500 text-white border-blue-500 font-semibold"
+                    : "bg-gray-50 text-blue-600 border-blue-200 hover:bg-blue-100"
+                }`}
+              >
+                {pair.label}
+              </Link>
+            );
+          })}
+        </div>
+      </div>
     </section>
   );
 };
