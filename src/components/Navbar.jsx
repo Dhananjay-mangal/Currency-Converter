@@ -32,13 +32,13 @@ const Navbar = ({ currencies = [] }) => {
     }`;
 
   return (
-    <nav className="bg-blue-500 p-4 text-white flex flex-wrap justify-between items-center gap-4 shadow">
+    <nav className="bg-blue-500 px-4 py-2.5 text-white flex flex-wrap justify-between items-center gap-3 shadow shrink-0">
       <Link
         to={DEFAULT_CONVERTER_LINK}
         className="flex items-center space-x-2 hover:opacity-90 transition"
       >
-        <img width="30" height="30" src="/icons/logo.webp" alt="Logo" />
-        <span className="text-xl font-bold">Currency Converter</span>
+        <img width="28" height="28" src="/icons/logo.webp" alt="Logo" />
+        <span className="text-lg font-bold">Currency Converter</span>
       </Link>
 
       <div className="flex flex-wrap items-center gap-4">

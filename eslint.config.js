@@ -8,7 +8,7 @@ export default defineConfig([
   globalIgnores(['dist']),
   {
     files: ['**/*.{js,jsx}'],
-    ignores: ['backend/**/*.js'],
+    ignores: ['backend/**/*.js', 'scripts/**/*.mjs'],
     extends: [
       js.configs.recommended,
       reactHooks.configs['recommended-latest'],
@@ -28,7 +28,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['backend/**/*.js'],
+    files: ['backend/**/*.js', 'scripts/**/*.mjs'],
     extends: [js.configs.recommended],
     languageOptions: {
       ecmaVersion: 'latest',

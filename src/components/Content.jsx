@@ -141,14 +141,14 @@ const Content = ({ currencies = [], currenciesError = "" }) => {
   };
 
   return (
-    <section className="border-4 border-white rounded-xl p-5 mx-auto w-[92%] max-w-[460px] mt-10 bg-white shadow-[0_4px_12px_rgba(0,0,200,0.25)]">
-      <h1 className="text-2xl font-bold mb-4 text-center text-gray-800">
+    <section className="border-4 border-white rounded-xl p-4 mx-auto w-[92%] max-w-[440px] max-h-full bg-white shadow-[0_4px_12px_rgba(0,0,200,0.25)]">
+      <h1 className="text-xl font-bold mb-2.5 text-center text-gray-800">
         Currency Converter
       </h1>
 
-      <form onSubmit={handleSubmit} className="flex flex-col items-center gap-3">
-        <div className="w-[90%]">
-          <label htmlFor="amount-input" className="block text-xs font-semibold text-gray-600 mb-1">
+      <form onSubmit={handleSubmit} className="flex flex-col items-center gap-2">
+        <div className="w-[92%]">
+          <label htmlFor="amount-input" className="block text-xs font-semibold text-gray-600 mb-0.5">
             Amount
           </label>
           <input
@@ -159,19 +159,19 @@ const Content = ({ currencies = [], currenciesError = "" }) => {
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
             placeholder="Enter amount"
-            className="border border-gray-400 p-2 rounded-lg w-full focus:outline-none focus:ring-2 focus:ring-blue-400"
+            className="border border-gray-400 px-2.5 py-1.5 text-sm rounded-lg w-full focus:outline-none focus:ring-2 focus:ring-blue-400"
           />
         </div>
 
-        <div className="w-[90%]">
-          <label htmlFor="from-select" className="block text-xs font-semibold text-gray-600 mb-1">
+        <div className="w-[92%]">
+          <label htmlFor="from-select" className="block text-xs font-semibold text-gray-600 mb-0.5">
             From
           </label>
           <select
             id="from-select"
             value={from}
             onChange={handleFromChange}
-            className="border border-gray-400 p-2 rounded-lg w-full bg-white focus:outline-none focus:ring-2 focus:ring-blue-400"
+            className="border border-gray-400 px-2.5 py-1.5 text-sm rounded-lg w-full bg-white focus:outline-none focus:ring-2 focus:ring-blue-400"
           >
             {availableCurrencies.map((c) => (
               <option key={c.code} value={c.code}>
@@ -185,20 +185,20 @@ const Content = ({ currencies = [], currenciesError = "" }) => {
           type="button"
           onClick={swapCurrencies}
           aria-label="Swap currencies"
-          className="hexagon text-sm w-[84px] h-[38px] bg-blue-500 text-white font-semibold shadow-lg hover:bg-blue-600 transition my-1"
+          className="hexagon text-xs w-[78px] h-[30px] bg-blue-500 text-white font-semibold shadow-md hover:bg-blue-600 transition my-0.5"
         >
           Swap
         </button>
 
-        <div className="w-[90%]">
-          <label htmlFor="to-select" className="block text-xs font-semibold text-gray-600 mb-1">
+        <div className="w-[92%]">
+          <label htmlFor="to-select" className="block text-xs font-semibold text-gray-600 mb-0.5">
             To
           </label>
           <select
             id="to-select"
             value={to}
             onChange={handleToChange}
-            className="border border-gray-400 p-2 rounded-lg w-full bg-white focus:outline-none focus:ring-2 focus:ring-blue-400"
+            className="border border-gray-400 px-2.5 py-1.5 text-sm rounded-lg w-full bg-white focus:outline-none focus:ring-2 focus:ring-blue-400"
           >
             {availableCurrencies.map((c) => (
               <option key={c.code} value={c.code}>
@@ -208,11 +208,11 @@ const Content = ({ currencies = [], currenciesError = "" }) => {
           </select>
         </div>
 
-        <div className="flex justify-center mt-2">
+        <div className="flex justify-center mt-1">
           <button
             type="submit"
             disabled={loading}
-            className="font-bold bg-blue-500 text-white px-6 py-2 rounded-lg hover:bg-blue-600 disabled:opacity-60 transition"
+            className="font-bold text-sm bg-blue-500 text-white px-5 py-1.5 rounded-lg hover:bg-blue-600 disabled:opacity-60 transition"
           >
             {loading ? "Converting..." : "Convert"}
           </button>
@@ -220,38 +220,38 @@ const Content = ({ currencies = [], currenciesError = "" }) => {
       </form>
 
       {(error || currenciesError) && (
-        <p className="text-center text-sm text-red-600 font-medium mt-4">
+        <p className="text-center text-xs text-red-600 font-medium mt-2.5">
           {error || currenciesError}
         </p>
       )}
 
       {conversion !== null && !error && (
-        <div className="text-center mt-4 p-3 rounded-lg bg-blue-50 border border-blue-100">
-          <p className="font-semibold text-gray-800">
+        <div className="text-center mt-2.5 p-2 rounded-lg bg-blue-50 border border-blue-100">
+          <p className="text-sm font-semibold text-gray-800">
             Result: {conversion.amount} {conversion.from.toUpperCase()} ={" "}
             <span className="text-blue-600 font-bold">
               {conversion.result.toFixed(2)} {conversion.to.toUpperCase()}
             </span>
           </p>
-          <p className="text-xs text-gray-500 mt-1">
+          <p className="text-xs text-gray-500 mt-0.5">
             1 {conversion.from.toUpperCase()} = {conversion.rate.toFixed(4)}{" "}
             {conversion.to.toUpperCase()}
           </p>
         </div>
       )}
 
-      <div className="mt-5 pt-4 border-t border-gray-200">
-        <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide text-center mb-2">
+      <div className="mt-3 pt-2.5 border-t border-gray-200">
+        <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide text-center mb-1.5">
           Quick Links
         </p>
-        <div className="flex flex-wrap justify-center gap-2">
+        <div className="flex flex-wrap justify-center gap-1.5">
           {QUICK_PAIR_LINKS.map((pair) => {
             const active = from === pair.from && to === pair.to;
             return (
               <Link
                 key={`${pair.from}-${pair.to}`}
                 to={`/?from=${pair.from}&to=${pair.to}`}
-                className={`text-xs px-2.5 py-1 rounded-full border transition ${
+                className={`text-xs px-2.5 py-0.5 rounded-full border transition ${
                   active
                     ? "bg-blue-500 text-white border-blue-500 font-semibold"
                     : "bg-gray-50 text-blue-600 border-blue-200 hover:bg-blue-100"

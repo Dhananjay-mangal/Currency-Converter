@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 
 const About = () => {
   return (
-    <section className="border-4 border-white rounded-xl p-6 mx-auto w-[92%] max-w-[600px] my-10 bg-white shadow-[0_4px_12px_rgba(0,0,200,0.2)]">
+    <section className="border-4 border-white rounded-xl p-5 mx-auto w-[92%] max-w-[580px] bg-white shadow-[0_4px_12px_rgba(0,0,200,0.2)]">
       <h1 className="text-2xl font-bold mb-3 text-blue-700 text-center">
         About Currency Converter
       </h1>

@@ -5,14 +5,14 @@ export const DEFAULT_TO = "inr";
 export const DEFAULT_AMOUNT = 1;
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || "/api";
-const PUBLIC_MIRRORS = [
+const PRIMARY_MIRRORS = [
   "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1",
   "https://latest.currency-api.pages.dev/v1",
 ];
 
 const api = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 8000,
+  timeout: 6000,
 });
 
 const publicRatesCache = new Map();
@@ -25,11 +25,20 @@ export function normalizeCurrencyCode(code, fallback = "") {
   return cleaned === "ind" ? "inr" : cleaned;
 }
 
-async function fetchPublicJson(path) {
+function getCurrencyDisplayName(code) {
+  try {
+    const displayNames = new Intl.DisplayNames(["en"], { type: "currency" });
+    return displayNames.of(code.toUpperCase()) || code.toUpperCase();
+  } catch {
+    return code.toUpperCase();
+  }
+}
+
+async function fetchPrimaryPublicJson(path) {
   let lastError;
-  for (const base of PUBLIC_MIRRORS) {
+  for (const base of PRIMARY_MIRRORS) {
     try {
-      const response = await axios.get(`${base}/${path}`, { timeout: 8000 });
+      const response = await axios.get(`${base}/${path}`, { timeout: 6000 });
       return response.data;
     } catch (error) {
       lastError = error;
@@ -42,17 +51,129 @@ async function tryBackend(requestFn) {
   try {
     return await requestFn(api);
   } catch (error) {
-    // If backend returned a 4xx validation error, propagate it rather than masking it.
-    if (error.response && error.response.status >= 400 && error.response.status < 500) {
+    // Only propagate explicit validation errors returned by our backend JSON.
+    if (
+      error.response?.status === 400 &&
+      typeof error.response?.data?.error === "string"
+    ) {
       throw error;
     }
     return null;
   }
 }
 
+async function fetchCurrenciesDirect() {
+  // 1. Current API: @fawazahmed0/currency-api
+  try {
+    const data = await fetchPrimaryPublicJson("currencies.json");
+    return Object.entries(data)
+      .map(([code, name]) => ({
+        code,
+        name: name?.trim() || getCurrencyDisplayName(code),
+      }))
+      .sort((a, b) => a.code.localeCompare(b.code));
+  } catch {
+    // Current API failed; fall through to backup API.
+  }
+
+  // 2. Backup API (only if current API fails): open.er-api.com
+  try {
+    const response = await axios.get("https://open.er-api.com/v6/latest/USD", {
+      timeout: 6000,
+    });
+    const rates = response.data?.rates;
+    if (rates && typeof rates === "object") {
+      return Object.keys(rates)
+        .map((upperCode) => {
+          const code = upperCode.toLowerCase();
+          return { code, name: getCurrencyDisplayName(code) };
+        })
+        .sort((a, b) => a.code.localeCompare(b.code));
+    }
+  } catch {
+    // Backup API failed; fall through to Frankfurter API.
+  }
+
+  // 3. Secondary backup API: frankfurter.dev
+  const ffRes = await axios.get("https://api.frankfurter.dev/v1/currencies", {
+    timeout: 6000,
+  });
+  return Object.entries(ffRes.data)
+    .map(([upperCode, name]) => ({
+      code: upperCode.toLowerCase(),
+      name: name?.trim() || upperCode,
+    }))
+    .sort((a, b) => a.code.localeCompare(b.code));
+}
+
+async function fetchRatesDirect(baseCode) {
+  const cached = publicRatesCache.get(baseCode);
+  if (cached) return cached;
+
+  let rates = null;
+
+  // 1. Current API: @fawazahmed0/currency-api
+  try {
+    const data = await fetchPrimaryPublicJson(
+      `currencies/${encodeURIComponent(baseCode)}.json`
+    );
+    if (data?.[baseCode] && typeof data[baseCode] === "object") {
+      rates = data[baseCode];
+    }
+  } catch {
+    // Current API failed; fall through to backup API.
+  }
+
+  // 2. Backup API (only if current API fails): open.er-api.com
+  if (!rates) {
+    try {
+      const response = await axios.get(
+        `https://open.er-api.com/v6/latest/${encodeURIComponent(baseCode.toUpperCase())}`,
+        { timeout: 6000 }
+      );
+      const rawRates = response.data?.rates;
+      if (
+        response.data?.result === "success" &&
+        rawRates &&
+        typeof rawRates === "object"
+      ) {
+        rates = Object.fromEntries(
+          Object.entries(rawRates).map(([k, v]) => [k.toLowerCase(), v])
+        );
+      }
+    } catch {
+      // Backup API failed; fall through to Frankfurter API.
+    }
+  }
+
+  // 3. Secondary backup API: frankfurter.dev
+  if (!rates) {
+    const response = await axios.get(
+      `https://api.frankfurter.dev/v1/latest?base=${encodeURIComponent(baseCode.toUpperCase())}`,
+      { timeout: 6000 }
+    );
+    const rawRates = response.data?.rates;
+    if (rawRates && typeof rawRates === "object") {
+      rates = Object.fromEntries(
+        Object.entries(rawRates).map(([k, v]) => [k.toLowerCase(), v])
+      );
+      rates[baseCode] = 1;
+    }
+  }
+
+  if (rates) {
+    publicRatesCache.set(baseCode, rates);
+  }
+  return rates;
+}
+
 export async function getCurrencies() {
   const backendRes = await tryBackend((client) => client.get("/currencies"));
-  if (backendRes?.data && Array.isArray(backendRes.data) && backendRes.data.length > 0) {
+  if (
+    backendRes?.data &&
+    Array.isArray(backendRes.data) &&
+    backendRes.data.length > 0
+  ) {
     return backendRes.data;
   }
 
@@ -60,14 +181,7 @@ export async function getCurrencies() {
     return publicCurrenciesCache;
   }
 
-  const data = await fetchPublicJson("currencies.json");
-  const currencies = Object.entries(data)
-    .map(([code, name]) => ({
-      code,
-      name: name?.trim() || code.toUpperCase(),
-    }))
-    .sort((a, b) => a.code.localeCompare(b.code));
-
+  const currencies = await fetchCurrenciesDirect();
   publicCurrenciesCache = currencies;
   return currencies;
 }
@@ -103,20 +217,12 @@ export async function convertCurrencyAmount({ from, to, amount }) {
     };
   }
 
-  let rates = publicRatesCache.get(normalizedFrom);
-  if (!rates) {
-    const data = await fetchPublicJson(
-      `currencies/${encodeURIComponent(normalizedFrom)}.json`
-    );
-    rates = data?.[normalizedFrom];
-    if (rates) {
-      publicRatesCache.set(normalizedFrom, rates);
-    }
-  }
-
+  const rates = await fetchRatesDirect(normalizedFrom);
   const rate = rates?.[normalizedTo];
   if (typeof rate !== "number") {
-    throw new Error(`Unsupported currency pair: ${normalizedFrom.toUpperCase()} to ${normalizedTo.toUpperCase()}`);
+    throw new Error(
+      `Unsupported currency pair: ${normalizedFrom.toUpperCase()} to ${normalizedTo.toUpperCase()}`
+    );
   }
 
   return {

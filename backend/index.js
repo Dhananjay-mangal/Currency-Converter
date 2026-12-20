@@ -6,7 +6,7 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
-const API_BASES = [
+const PRIMARY_BASES = [
     "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1",
     "https://latest.currency-api.pages.dev/v1",
 ];
@@ -23,17 +23,70 @@ function normalizeCode(code) {
     return cleaned === "ind" ? "inr" : cleaned;
 }
 
-async function fetchFromMirrors(path) {
+function getCurrencyDisplayName(code) {
+    try {
+        const displayNames = new Intl.DisplayNames(["en"], { type: "currency" });
+        return displayNames.of(code.toUpperCase()) || code.toUpperCase();
+    } catch {
+        return code.toUpperCase();
+    }
+}
+
+async function fetchFromPrimaryMirrors(path) {
     let lastError;
-    for (const base of API_BASES) {
+    for (const base of PRIMARY_BASES) {
         try {
-            const response = await axios.get(`${base}/${path}`, { timeout: 8000 });
+            const response = await axios.get(`${base}/${path}`, { timeout: 6000 });
             return response.data;
         } catch (error) {
             lastError = error;
         }
     }
     throw lastError;
+}
+
+async function fetchCurrenciesWithFallback() {
+    // 1. Primary API: @fawazahmed0/currency-api
+    try {
+        const data = await fetchFromPrimaryMirrors("currencies.json");
+        return Object.entries(data)
+            .map(([code, name]) => ({
+                code,
+                name: name?.trim() || getCurrencyDisplayName(code),
+            }))
+            .sort((a, b) => a.code.localeCompare(b.code));
+    } catch (primaryError) {
+        console.warn("Primary currencies API failed, trying fallback API:", primaryError.message);
+    }
+
+    // 2. Secondary API (only if primary fails): open.er-api.com
+    try {
+        const response = await axios.get("https://open.er-api.com/v6/latest/USD", {
+            timeout: 6000,
+        });
+        const rates = response.data?.rates;
+        if (rates && typeof rates === "object") {
+            return Object.keys(rates)
+                .map((upperCode) => {
+                    const code = upperCode.toLowerCase();
+                    return { code, name: getCurrencyDisplayName(code) };
+                })
+                .sort((a, b) => a.code.localeCompare(b.code));
+        }
+    } catch (secondaryError) {
+        console.warn("Secondary currencies API failed, trying Frankfurter:", secondaryError.message);
+    }
+
+    // 3. Tertiary API (only if primary and secondary fail): frankfurter.dev
+    const ffRes = await axios.get("https://api.frankfurter.dev/v1/currencies", {
+        timeout: 6000,
+    });
+    return Object.entries(ffRes.data)
+        .map(([upperCode, name]) => ({
+            code: upperCode.toLowerCase(),
+            name: name?.trim() || upperCode,
+        }))
+        .sort((a, b) => a.code.localeCompare(b.code));
 }
 
 async function getRatesForBase(baseCode) {
@@ -43,10 +96,55 @@ async function getRatesForBase(baseCode) {
         return cached.data;
     }
 
-    const data = await fetchFromMirrors(`currencies/${encodeURIComponent(baseCode)}.json`);
-    const rates = data?.[baseCode];
+    let rates = null;
+
+    // 1. Primary API: @fawazahmed0/currency-api
+    try {
+        const data = await fetchFromPrimaryMirrors(
+            `currencies/${encodeURIComponent(baseCode)}.json`
+        );
+        if (data?.[baseCode] && typeof data[baseCode] === "object") {
+            rates = data[baseCode];
+        }
+    } catch (primaryError) {
+        console.warn(`Primary rates API failed for ${baseCode}, trying fallback:`, primaryError.message);
+    }
+
+    // 2. Secondary API (only if primary fails): open.er-api.com
+    if (!rates) {
+        try {
+            const response = await axios.get(
+                `https://open.er-api.com/v6/latest/${encodeURIComponent(baseCode.toUpperCase())}`,
+                { timeout: 6000 }
+            );
+            const rawRates = response.data?.rates;
+            if (response.data?.result === "success" && rawRates && typeof rawRates === "object") {
+                rates = Object.fromEntries(
+                    Object.entries(rawRates).map(([k, v]) => [k.toLowerCase(), v])
+                );
+            }
+        } catch (secondaryError) {
+            console.warn(`Secondary rates API failed for ${baseCode}, trying Frankfurter:`, secondaryError.message);
+        }
+    }
+
+    // 3. Tertiary API (only if primary and secondary fail): frankfurter.dev
+    if (!rates) {
+        const response = await axios.get(
+            `https://api.frankfurter.dev/v1/latest?base=${encodeURIComponent(baseCode.toUpperCase())}`,
+            { timeout: 6000 }
+        );
+        const rawRates = response.data?.rates;
+        if (rawRates && typeof rawRates === "object") {
+            rates = Object.fromEntries(
+                Object.entries(rawRates).map(([k, v]) => [k.toLowerCase(), v])
+            );
+            rates[baseCode] = 1;
+        }
+    }
+
     if (!rates || typeof rates !== "object") {
-        throw new Error(`Invalid rates payload for ${baseCode}`);
+        throw new Error(`Unable to load exchange rates for ${baseCode}`);
     }
 
     ratesCache.set(baseCode, { data: rates, expiresAt: now + RATES_TTL_MS });
@@ -64,14 +162,7 @@ app.get("/api/currencies", async (req, res) => {
             return res.json(currenciesCache.data);
         }
 
-        const data = await fetchFromMirrors("currencies.json");
-        const currencies = Object.entries(data)
-            .map(([code, name]) => ({
-                code,
-                name: name?.trim() || code.toUpperCase(),
-            }))
-            .sort((a, b) => a.code.localeCompare(b.code));
-
+        const currencies = await fetchCurrenciesWithFallback();
         currenciesCache = { data: currencies, expiresAt: now + CURRENCIES_TTL_MS };
         res.json(currencies);
     } catch (error) {

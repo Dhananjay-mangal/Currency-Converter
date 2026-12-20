@@ -32,9 +32,9 @@ function App() {
   }, []);
 
   return (
-    <div className="App bg-blue-100 min-h-screen flex flex-col justify-between">
+    <div className="App bg-blue-100 h-dvh overflow-hidden flex flex-col justify-between">
       <Navbar currencies={currencies} />
-      <main className="flex-1 flex items-start justify-center">
+      <main className="flex-1 min-h-0 flex items-center justify-center px-3 py-2 overflow-hidden">
         <Routes>
           <Route
             path="/"
